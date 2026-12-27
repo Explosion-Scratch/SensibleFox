@@ -4,6 +4,8 @@
 
 SensibleFox is an opinionated, zero config Firefox build for MacOS ([See comparison](screenshots/comparison.md)). It's philosophy is to remove as much as possible whilst keeping all core features intact. It prioritizes speed and usability over privacy paranoia, with a focus on a clean, beautiful, and intentionally Firefox experience. All features that are removed should always be able to be turned back on. Nothing is gone or broken, but the defaults are far more usable.
 
+Preferences are applied once, as ordinary settings. Anything you change in Settings or `about:config` sticks across restarts, and re-running the installer keeps your changes. Settings you haven't touched are updated, and restored if a Firefox update dropped them.
+
 ## Removes:
 
 - Telemetry & crash reports
@@ -17,7 +19,9 @@ SensibleFox is an opinionated, zero config Firefox build for MacOS ([See compari
 - Context menu bloat
 - Form autofill
 - Onboarding + config requirements
-- AI junk
+- AI junk (on-device translation stays)
+- Firefox accounts and sync (to turn on: set `identity.fxaccounts.enabled` to `true` in `about:config`, then restart)
+- Default browser checks and prompts
 
 ## Adds:
 
@@ -55,7 +59,7 @@ BUNDLE_FIREFOX=1 ./scripts/build-pkg.sh
 
 ## CLI options
 
-Running `sensiblefox` with no flags performs the exact same install the PKG does: download/verify Firefox into `/Applications`, write macOS policies, create the SensibleFox profile, install uBlock Origin, and launch Firefox.
+Running `sensiblefox` with no flags performs the exact same install the PKG does: download/verify Firefox into `/Applications`, write macOS policies, create the SensibleFox profile, and install uBlock Origin. Both quit Firefox first if it is open (the CLI asks). The CLI also launches Firefox at the end.
 
 | Flag                | Description                                                                            |
 | ------------------- | -------------------------------------------------------------------------------------- |

@@ -197,13 +197,8 @@ fn run_install(mut cli: Cli) {
             style("ℹ").cyan()
         );
         let current_exe = std::env::current_exe().expect("Failed to get current executable path");
-        let elevated_status = std::env::temp_dir().join("sensiblefox-cli-elevated.status");
         let mut sudo = std::process::Command::new("sudo");
-        sudo.arg(current_exe)
-            .arg("--system-only")
-            .arg("--unattended")
-            .arg("--status-file")
-            .arg(&elevated_status);
+        sudo.arg(current_exe).arg("--system-only").arg("--unattended");
         if cli.no_policies {
             sudo.arg("--no-policies");
         }
@@ -211,7 +206,6 @@ fn run_install(mut cli: Cli) {
             sudo.arg("--replace-firefox");
         }
         let status = sudo.status().expect("Failed to execute sudo");
-        let _ = std::fs::remove_file(&elevated_status);
         if !status.success() {
             std::process::exit(status.code().unwrap_or(1));
         }
@@ -246,10 +240,13 @@ fn run_install(mut cli: Cli) {
         match cli.profile_mode {
             // PKG Customize-pane / headless choice: deterministic, no prompts.
             Some(ProfileMode::Existing) => {
-                let interactive = !cli.unattended && cli.status_file.is_none();
-                match resolve_mode_existing(interactive) {
-                    Ok(p) => final_profile_path = p,
-                    Err(e) => fail(&progress, "No existing Firefox profile found", &e),
+                match profile::current_default(&install_target.bin_path()) {
+                    Some(p) => final_profile_path = p,
+                    None => fail(
+                        &progress,
+                        "No existing Firefox profile found",
+                        "Open Firefox once first, or pick a new-profile option instead.",
+                    ),
                 }
             }
             Some(ProfileMode::Sensiblefox) => {
@@ -323,9 +320,22 @@ fn run_install(mut cli: Cli) {
         return;
     }
 
-    let firefox_path = if cli.profile_only && install_target.bin_path().exists() {
-        // PKG user-phase fast path: Firefox is already in place from the
-        // system-phase. Don't rewind the progress bar.
+    // Firefox rewrites prefs.js when it quits, discarding edits made while it
+    // runs, and a running instance would ignore a newly registered profile.
+    let interactive = !cli.unattended && cli.status_file.is_none();
+    if !cli.system_only && !quit_firefox(interactive) {
+        fail(
+            &progress,
+            "Firefox is running",
+            "Quit Firefox, then run SensibleFox again.",
+        );
+    }
+
+    let firefox_path = if (cli.profile_only || system_done_via_sudo)
+        && install_target.bin_path().exists()
+    {
+        // Firefox is already in place from the system phase (PKG postinstall
+        // or our own sudo run). Don't check or replace it a second time.
         install_target.bin_path()
     } else {
         progress.step(steps.detect, "Detecting Firefox");
@@ -357,6 +367,10 @@ fn run_install(mut cli: Cli) {
 
     if cli.system_only {
         progress.step(steps.profile, "Preparing user profile...");
+        // The status file must not say "done" yet: the PKG's user phase follows.
+        if cli.status_file.is_none() {
+            progress.finish();
+        }
         return;
     }
 
@@ -388,8 +402,8 @@ fn run_install(mut cli: Cli) {
         }
     }
 
-    progress.step(steps.prefs, "Writing user.js");
-    if let Err(e) = prefs::write(&profile_path) {
+    progress.step(steps.prefs, "Applying preferences");
+    if let Err(e) = prefs::seed(&profile_path) {
         fail(&progress, "Failed to write preferences", &e);
     }
 
@@ -430,28 +444,9 @@ fn run_install(mut cli: Cli) {
 }
 
 /// Thoroughly clean stale configuration from an existing SensibleFox profile
-/// before re-applying fresh config. Ensures no old prefs/config leaks through.
+/// before re-applying fresh config. Preferences are merged by `prefs::seed`.
 fn clean_stale_profile_config(profile_path: &Path, progress: &Progress) {
     let quiet = progress.is_quiet();
-
-    let prefs_js = profile_path.join("prefs.js");
-    if prefs_js.exists() {
-        match prefs::strip_prefs_js_for_user_js_keys(profile_path) {
-            Ok(0) => {}
-            Ok(n) if !quiet => println!(
-                "  {} Cleared {} stale prefs.js entries (will match new user.js)",
-                style("✓").green(),
-                n
-            ),
-            Ok(_) => {}
-            Err(e) if !quiet => eprintln!(
-                "  {} Could not trim prefs.js (close Firefox and retry): {}",
-                style("!").yellow(),
-                e
-            ),
-            Err(_) => {}
-        }
-    }
 
     match css::remove_stale_css_modules(profile_path) {
         Ok(0) => {}
@@ -498,47 +493,6 @@ fn read_installer_profile_mode() -> Option<ProfileMode> {
         "sensiblefox" => Some(ProfileMode::Sensiblefox),
         "firefox" => Some(ProfileMode::Firefox),
         _ => None,
-    }
-}
-
-/// Resolve `--profile-mode existing`: the stock Firefox profile to configure
-/// in place. Unattended (PKG user phase) picks Firefox's own Default=1
-/// profile, else the first stock profile, and errors when none exist.
-/// Interactive terminal runs prompt when several stock profiles exist.
-fn resolve_mode_existing(interactive: bool) -> Result<PathBuf, String> {
-    if !interactive {
-        return extend::default_firefox_profile()
-            .map(|(_, p)| p)
-            .ok_or_else(|| {
-                "no stock Firefox profiles found under ~/Library/Application Support/Firefox. \
-                 Install Firefox and run it once first, or pick a SensibleFox profile option instead."
-                    .to_string()
-            });
-    }
-    let candidates = extend::discover_firefox_profiles();
-    match candidates.len() {
-        0 => Err("no stock Firefox profiles found.".to_string()),
-        1 => Ok(candidates.into_iter().next().unwrap().1),
-        _ => {
-            use dialoguer::{theme::ColorfulTheme, Select};
-            let items: Vec<String> = candidates
-                .iter()
-                .map(|(name, path)| {
-                    format!(
-                        "{} ({})",
-                        name,
-                        path.file_name().unwrap_or_default().to_string_lossy()
-                    )
-                })
-                .collect();
-            let selection = Select::with_theme(&ColorfulTheme::default())
-                .with_prompt("Which Firefox profile should SensibleFox configure?")
-                .default(0)
-                .items(&items)
-                .interact()
-                .map_err(|e| format!("selection failed: {e}"))?;
-            Ok(candidates[selection].1.clone())
-        }
     }
 }
 
@@ -713,10 +667,38 @@ fn uid_for(user: &str) -> Option<u32> {
         .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
 }
 
+/// Quit Firefox if it is running (asking first in interactive runs) and wait
+/// up to 10 seconds for it to exit. Returns false if it is still running.
+fn quit_firefox(interactive: bool) -> bool {
+    if !firefox_is_running() {
+        return true;
+    }
+    if interactive
+        && !dialoguer::Confirm::new()
+            .with_prompt("Firefox needs to quit to continue. Quit it now?")
+            .default(true)
+            .interact()
+            .unwrap_or(false)
+    {
+        return false;
+    }
+    for name in ["firefox", "firefox-bin"] {
+        let _ = Command::new("pkill").args(["-TERM", "-x", name]).status();
+    }
+    for _ in 0..20 {
+        if !firefox_is_running() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    false
+}
+
 fn firefox_is_running() -> bool {
     ["firefox", "firefox-bin"].iter().any(|name| {
         Command::new("pgrep")
             .args(["-x", name])
+            .stdout(Stdio::null())
             .status()
             .map(|s| s.success())
             .unwrap_or(false)

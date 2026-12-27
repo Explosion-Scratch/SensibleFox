@@ -155,14 +155,12 @@ pub fn detect_or_download(
         if !progress.is_quiet() {
             println!("  {} Replacing Firefox at {}", style("↻").cyan(), app_path.display());
         }
-        kill_firefox();
-        let _ = remove_existing_app(&app_path);
     }
 
     // A plain CLI run can reuse Firefox from a standard location instead of
     // installing into ~/Applications — but only if it's current ESR.
     if matches!(target, InstallTarget::User) {
-        if let Some(p) = which_firefox() {
+        if let Some(p) = which_firefox().filter(|p| *p != bin) {
             let current = app_bundle_from_bin(&p)
                 .map(|app| {
                     matches!(
@@ -186,7 +184,17 @@ pub fn detect_or_download(
         }
     }
 
-    install(target, progress)?;
+    if let Err(e) = install(target, progress) {
+        // The old app is only swapped out once the new copy is complete, so
+        // a failed update (e.g. offline) can carry on with what's there.
+        if !bin.exists() {
+            return Err(e);
+        }
+        eprintln!(
+            "  {} Could not update Firefox, keeping the installed copy: {e}",
+            style("!").yellow()
+        );
+    }
     if !bin.exists() {
         return Err("Firefox binary not found after install".into());
     }
@@ -228,14 +236,16 @@ fn install(target: &InstallTarget, progress: &Progress) -> Result<(), String> {
 fn copy_app(src_app: &Path, target: &InstallTarget, progress: &Progress) -> Result<(), String> {
     let dest = target.app_path();
 
-    if dest.exists() {
-        kill_firefox();
-        let _ = remove_existing_app(&dest);
-    }
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("failed to create {}: {e}", parent.display()))?;
     }
+
+    // Copy next to the destination, then swap, so a failure at any point
+    // leaves the existing Firefox usable.
+    let staged = dest.with_extension("app.sensiblefox-new");
+    let previous = dest.with_extension("app.sensiblefox-old");
+    remove_existing_app(&staged)?;
 
     progress.indeterminate(&format!("Copying Firefox.app to {}…", target.display_name()));
 
@@ -244,18 +254,37 @@ fn copy_app(src_app: &Path, target: &InstallTarget, progress: &Progress) -> Resu
     let status = Command::new("ditto")
         .args(["--noqtn"])
         .arg(src_app)
-        .arg(&dest)
+        .arg(&staged)
         .status()
         .map_err(|e| format!("failed to launch ditto: {e}"))?;
 
-    if !status.success() || !dest.join("Contents/MacOS/firefox").exists() {
-        progress.fail("SensibleFox", "Failed to copy Firefox.app");
+    if !status.success() || !staged.join("Contents/MacOS/firefox").exists() {
+        let _ = remove_existing_app(&staged);
         return Err(format!(
             "ditto failed to copy {} -> {}. Install manually: brew install --cask firefox",
             src_app.display(),
             dest.display()
         ));
     }
+
+    if dest.exists() {
+        kill_firefox();
+        remove_existing_app(&previous)?;
+        if let Err(e) = std::fs::rename(&dest, &previous) {
+            let _ = remove_existing_app(&staged);
+            return Err(format!(
+                "could not replace {}: {e}. If macOS blocked it, allow your terminal under \
+                 System Settings > Privacy & Security > App Management",
+                dest.display()
+            ));
+        }
+    }
+    if let Err(e) = std::fs::rename(&staged, &dest) {
+        let _ = std::fs::rename(&previous, &dest);
+        let _ = remove_existing_app(&staged);
+        return Err(format!("could not move Firefox into {}: {e}", dest.display()));
+    }
+    let _ = remove_existing_app(&previous);
 
     progress.sub(1.0, "Firefox installed");
     Ok(())
@@ -350,7 +379,6 @@ fn download_dmg_with_retry(dmg_path: &Path, progress: &Progress) -> Result<(), S
         }
     }
 
-    progress.fail("SensibleFox", "Failed to download Firefox. Check connection.");
     Err(format!("Download failed after {MAX_DOWNLOAD_RETRIES} attempts: {last_err}"))
 }
 

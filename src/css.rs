@@ -38,6 +38,9 @@ const MODULES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Styles for Firefox's own pages (the new tab page), not the browser UI.
+const USER_CONTENT: &str = include_str!("../assets/userContent.css");
+
 pub fn remove_stale_css_modules(profile_path: &Path) -> Result<usize, String> {
     let allowed: HashSet<&str> = MODULES.iter().map(|(n, _)| *n).collect();
     let css_dir = profile_path.join("chrome").join("css");
@@ -83,9 +86,11 @@ pub fn write(profile_path: &Path) -> Result<(), String> {
     }
     fs::write(chrome_dir.join("userChrome.css"), user_chrome)
         .map_err(|e| format!("failed to write userChrome.css: {e}"))?;
+    fs::write(chrome_dir.join("userContent.css"), USER_CONTENT)
+        .map_err(|e| format!("failed to write userContent.css: {e}"))?;
 
     println!(
-        "  {} Wrote {} CSS modules + userChrome.css",
+        "  {} Wrote {} CSS modules + userChrome.css + userContent.css",
         style("✓").green(),
         MODULES.len()
     );

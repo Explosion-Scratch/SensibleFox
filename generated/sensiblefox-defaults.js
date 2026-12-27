@@ -839,7 +839,6 @@ defaultPref("browser.xul.error_pages.expert_bad_cert", true);
 // [1] https://github.com/tlswg/tls13-spec/issues/1001
 // [2] https://www.rfc-editor.org/rfc/rfc9001.html#name-replay-attacks-with-0-rtt
 // [3] https://blog.cloudflare.com/tls-1-3-overview-and-q-and-a/
-defaultPref("security.tls.enable_0rtt_data", false);
 
 // PREF: enable hybrid post-quantum key exchange
 // [1] https://pq.cloudflareresearch.com
@@ -896,14 +895,12 @@ defaultPref("security.tls.enable_0rtt_data", false);
 // More efficient to keep the browser cache instead of having to
 // re-download objects for the websites you visit frequently.
 // [1] https://www.janbambas.cz/new-firefox-http-cache-enabled/
-defaultPref("browser.cache.disk.enable", false);
 
 // PREF: set media cache in Private Browsing to in-memory and increase its maximum size
 // [NOTE] MSE (Media Source Extensions) are already stored in-memory in PB
 // [1] https://hg.mozilla.org/mozilla-central/file/tip/modules/libpref/init/StaticPrefList.yaml#l9652
 // [2] https://github.com/arkenfox/user.js/pull/941#issuecomment-668278121
 defaultPref("browser.privatebrowsing.forceMediaMemoryCache", true);
-defaultPref("media.memory_cache_max_size", 65536); // 64 MB; default=8192; AF=65536
 
 // PREF: minimum interval (in ms) between session save operations
 // Firefox periodically saves the user's session so it can restore
@@ -1317,7 +1314,6 @@ defaultPref("network.IDN_show_punycode", true);
 // [SETTING] Privacy & Security>HTTPS-Only Mode (and manage exceptions)
 // [TEST] http://example.com [upgrade]
 // [TEST] http://httpforever.com/ | http://http.rip [no upgrade]
-defaultPref("dom.security.https_only_mode", true); // [FF76+]
     //user_pref("dom.security.https_only_mode_pbm", true); // [FF80+] Private Browsing windows only
 
 // PREF: offer suggestion for HTTPS site when available
@@ -2215,7 +2211,6 @@ defaultPref("browser.profiles.enabled", true);
 ****************************************************************************/
 // PREF: AI default controls
 // [1] https://blog.mozilla.org/en/firefox/how-to-use-ai-controls/
-defaultPref("browser.ai.control.default", "blocked");
 
 // PREF: Translations
 //user_pref("browser.ai.control.translations", "blocked");
@@ -2776,7 +2771,10 @@ defaultPref("datareporting.policy.dataSubmissionPolicyAcceptedVersion", 2);
 defaultPref("toolkit.telemetry.prompted", 2);
 
 // ═══════════════════════════════════════════
-// FIREFOX ACCOUNT & SYNC — disabled
+// FIREFOX ACCOUNT & SYNC — off by default
+// identity.fxaccounts.enabled is the single switch for accounts, sync, send
+// tab, synced tabs and the toolbar button. To turn it all back on, set it to
+// true in about:config and restart.
 // ═══════════════════════════════════════════
 defaultPref("identity.fxaccounts.enabled", false);
 defaultPref("services.sync.enabled", false);
@@ -2832,6 +2830,8 @@ defaultPref("extensions.autoDisableScopes", 0);
 defaultPref("browser.discovery.enabled", false);
 defaultPref("browser.shopping.experience2023.enabled", false);
 defaultPref("browser.shopping.experience2023.ads.exposure", false);
+// Never check for or ask about the default browser. Firefox also has an infobar
+// for people who turned the check off; cfr.features=false below stops that one.
 defaultPref("browser.shell.checkDefaultBrowser", false);
 defaultPref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
 defaultPref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
@@ -2866,7 +2866,8 @@ defaultPref("extensions.pocket.showHome", false);
 defaultPref("network.trr.custom_uri", "https://dns.quad9.net/dns-query");
 defaultPref("network.trr.mode", 2);
 defaultPref("network.trr.uri", "https://dns.quad9.net/dns-query");
-defaultPref("network.trr.bootstrapAddr", "9.9.9.9");
+// No network.trr.bootstrapAddr: it applies to whichever provider is selected,
+// so pinning Quad9's IP breaks DoH as soon as the user picks another one.
 defaultPref("network.trr.request-timeout", 1500);
 defaultPref("network.trr.early-AAAA", true);
 defaultPref("network.trr.disable-ECS", true);
@@ -2902,12 +2903,13 @@ defaultPref("cg.font_rendering.font_smoothing_disabled", true);
 // ═══════════════════════════════════════════
 defaultPref("layers.acceleration.force-enabled", true);
 defaultPref("gfx.webrender.all", true);
-defaultPref("gfx.webrender.quality.force-subpixel-aa-where-possible", true);
-defaultPref("gfx.webrender.precache-shaders", true);
+// Forcing subpixel AA costs rendering speed, and macOS no longer uses it for text.
+defaultPref("gfx.webrender.quality.force-subpixel-aa-where-possible", false);
+// gfx.webrender.precache-shaders stays off: it lengthens startup.
 defaultPref("gfx.webrender.compositor.force-enabled", true);
 defaultPref("gfx.webrender.layer-compositor", true);
-defaultPref("gfx.canvas.accelerated.cache-items", 4096);
-defaultPref("gfx.canvas.accelerated.cache-size", 512);
+defaultPref("gfx.canvas.accelerated.cache-items", 16384);
+defaultPref("gfx.canvas.accelerated.cache-size", 1024);
 defaultPref("webgl.max-size", 16384);
 defaultPref("webgl.force-enabled", true);
 defaultPref("layers.gpu-process.force-enabled", true);
@@ -2920,39 +2922,46 @@ defaultPref("image.jxl.enabled", true);
 defaultPref("nglayout.initialpaint.delay", 0);
 defaultPref("nglayout.initialpaint.delay_in_oopif", 0);
 defaultPref("content.notify.interval", 100000);
-defaultPref("browser.cache.jsbc_compression_level", 3);
-defaultPref("browser.cache.disk.metadata_memory_limit", 16384);
-defaultPref("browser.cache.memory.max_entry_size", 20480);
+defaultPref("browser.cache.disk.metadata_memory_limit", 65536);
+defaultPref("browser.cache.memory.max_entry_size", 65536);
 defaultPref("media.memory_caches_combined_limit_kb", 1048576);
-defaultPref("media.cache_readahead_limit", 600);
-defaultPref("media.cache_resume_threshold", 300);
-defaultPref("image.cache.size", 10485760);
+defaultPref("media.memory_caches_combined_limit_pc_sysmem", 10);
+defaultPref("media.memory_cache_max_size", 131072);
+defaultPref("media.cache_size", 1048576);
+defaultPref("media.cache_readahead_limit", 3600);
+defaultPref("media.cache_resume_threshold", 1800);
+defaultPref("image.cache.size", 268435456);
 defaultPref("image.mem.decode_bytes_at_a_time", 65536);
 defaultPref("network.buffer.cache.size", 65535);
 defaultPref("network.buffer.cache.count", 48);
 defaultPref("network.http.max-connections", 1800);
-defaultPref("network.http.max-persistent-connections-per-server", 30);
-defaultPref("network.http.max-urgent-start-excessive-connections-per-host", 10);
+defaultPref("network.http.max-persistent-connections-per-server", 64);
+defaultPref("network.http.max-urgent-start-excessive-connections-per-host", 32);
+defaultPref("network.http.max-persistent-connections-per-proxy", 64);
+// Never pause background downloads to favour the active tab.
+defaultPref("network.http.throttle.enable", false);
 defaultPref("network.http.pacing.requests.enabled", false);
 defaultPref("network.dnsCacheEntries", 10000);
 defaultPref("network.dnsCacheExpiration", 3600);
-defaultPref("network.dnsCacheExpirationGracePeriod", 120);
+defaultPref("network.dnsCacheExpirationGracePeriod", 3600);
 defaultPref("network.dns.disableIPv6", false);
-defaultPref("network.ssl_tokens_cache_capacity", 10240);
+defaultPref("network.ssl_tokens_cache_capacity", 32768);
 defaultPref("browser.tabs.min_inactive_duration_before_unload", 300000);
-defaultPref("dom.ipc.processPrelaunch.fission.number", 1);
+// Keep 5 processes warm (Firefox default is 3) so new sites open without a spawn wait.
+defaultPref("dom.ipc.processPrelaunch.fission.number", 5);
 
 // Added from Betterfox/Fastfox master
 defaultPref("dom.enable_web_task_scheduling", true);
 defaultPref("dom.script_loader.bytecode_cache.enabled", true);
-defaultPref("dom.script_loader.bytecode_cache.strategy", 0);
+// Save compiled scripts after 2 loads instead of 4, so repeat visits speed up sooner.
+defaultPref("dom.script_loader.bytecode_cache.strategy", 1);
 defaultPref("network.http.request.max-start-delay", 5);
 defaultPref("network.websocket.max-connections", 200);
-defaultPref("network.dns.max_high_priority_threads", 40);
-defaultPref("network.dns.max_any_priority_threads", 24);
-defaultPref("browser.cache.disk.max_chunks_memory_usage", 40960);
-defaultPref("browser.cache.disk.max_priority_chunks_memory_usage", 40960);
-defaultPref("browser.cache.disk.preload_chunk_count", 8);
+defaultPref("network.dns.max_high_priority_threads", 64);
+defaultPref("network.dns.max_any_priority_threads", 48);
+defaultPref("browser.cache.disk.max_chunks_memory_usage", 131072);
+defaultPref("browser.cache.disk.max_priority_chunks_memory_usage", 131072);
+defaultPref("browser.cache.disk.preload_chunk_count", 16);
 defaultPref("javascript.options.baselinejit.threshold", 50);
 defaultPref("browser.display.auto_quality_min_font_size", 0);
 defaultPref("content.switch.threshold", 300000);
@@ -2969,9 +2978,10 @@ defaultPref("dom.iframe_lazy_loading.enabled", true);
 // ═══════════════════════════════════════════
 // Keep history capped (100k pages) for fast startup/awesomebar on old
 // profiles; INT_MAX pins everything forever at SQLite cost.
-// Prefer RAM over disk:
-//   • Large browser.cache.memory.capacity; keep disk cache on for revisits, or set
-//     browser.cache.disk.enable false to minimize disk (hurts cold/offline repeat loads)
+// RAM and disk cache:
+//   • Large browser.cache.memory.capacity, plus the disk cache, which Securefox turns
+//     off. Without it every restart re-downloads sites and loses compiled JS bytecode.
+// TLS 0-RTT (Securefox turns it off): saves a round trip when reconnecting to a site.
 // Prefer higher performance over lower RAM:
 //   • Raise memory/disk caches, browser.sessionhistory.max_total_viewers, dom.ipc.processCount*
 //   • Lower those toward defaults if you need to shrink footprint
@@ -2986,13 +2996,21 @@ defaultPref("dom.iframe_lazy_loading.enabled", true);
 // GPU path where available:
 //   • gfx.canvas.accelerated + existing WebRender/GPU prefs above
 // Speculative networking (more background DNS/connects; snappier perceived loads):
-//   • network.predictor*, prefetch-next, dns prefetch on, urlbar speculative connect
+//   • prefetch-next, dns prefetch on, urlbar speculative connect. uBlock Origin switches
+//     these off by default; its managed storage sets prefetchingDisabled=false for that.
 //
 defaultPref("places.history.expiration.max_pages", 100000);
-defaultPref("browser.cache.memory.capacity", 262144);
+defaultPref("browser.cache.memory.capacity", 524288);
+defaultPref("browser.cache.disk.enable", true);
 defaultPref("browser.cache.disk.smart_size.enabled", false);
-defaultPref("browser.cache.disk.capacity", 1048576);
-defaultPref("browser.sessionhistory.max_total_viewers", 16);
+defaultPref("browser.cache.disk.capacity", 4194304);
+defaultPref("browser.cache.disk.max_entry_size", 262144);
+// Shrink the 4 GB disk cache when the disk has under 1 GB free (stock: 5 MB).
+defaultPref("browser.cache.disk.free_space_soft_limit", 1048576);
+defaultPref("browser.cache.disk.free_space_hard_limit", 262144);
+defaultPref("browser.sessionhistory.max_total_viewers", 32);
+// Keep pages ready for instant back/forward for 2 hours instead of 30 minutes.
+defaultPref("browser.sessionhistory.contentViewerTimeout", 7200);
 defaultPref("dom.ipc.processCount", 8);
 defaultPref("dom.ipc.processCount.webIsolated", 8);
 defaultPref("browser.sessionstore.interval", 60000);
@@ -3002,14 +3020,18 @@ defaultPref("browser.sessionstore.restore_pinned_tabs_on_demand", true);
 defaultPref("accessibility.force_disabled", 1);
 defaultPref("reader.parse-on-load.enabled", false);
 defaultPref("gfx.canvas.accelerated", true);
-defaultPref("network.predictor.enabled", true);
-defaultPref("network.predictor.enable-prefetch", true);
-defaultPref("network.predictor.enable-hover-on-ssl", true);
 defaultPref("network.prefetch-next", true);
 defaultPref("network.dns.disablePrefetch", false);
 defaultPref("network.dns.disablePrefetchFromHTTPS", false);
 defaultPref("network.preconnect", true);
-defaultPref("network.http.speculative-parallel-limit", 18);
+// Look up DNS for links on HTTPS pages before they are clicked.
+defaultPref("dom.prefetch_dns_for_anchor_https_document", true);
+// Honour sites' speculation rules (prefetch the likely next page), as Chrome does.
+// Ignored by Firefox versions that predate the pref.
+defaultPref("dom.speculation_rules.enabled", true);
+// Instant back/forward for pages with unload handlers too (cross-site navigations).
+defaultPref("docshell.shistory.bfcache.allow_unload_listeners", true);
+defaultPref("network.http.speculative-parallel-limit", 64);
 defaultPref("browser.urlbar.speculativeConnect.enabled", true);
 defaultPref("browser.places.speculativeConnect.enabled", true);
 defaultPref("network.early-hints.enabled", true);
@@ -3019,6 +3041,20 @@ defaultPref("network.http.http2.send-priority-frames", true);
 defaultPref("network.http.http3.enable", true);
 defaultPref("network.http.http3.support_version1", true);
 defaultPref("network.http.http3.enable_0rtt", true);
+// Keep HTTP/3 on when a certificate authority was added to this computer, as by a filtering proxy.
+defaultPref("network.http.http3.disable_when_third_party_roots_found", false);
+defaultPref("security.tls.enable_0rtt_data", true);
+// Off by default in Firefox 153 ESR; if some sites fail to load, try these first.
+// Compression dictionaries: sites can send only what changed since the last version.
+defaultPref("network.http.dictionaries.enable", true);
+// Happy Eyeballs: race connection attempts and use whichever connects first.
+defaultPref("network.http.happy_eyeballs_enabled", true);
+// Keep loaded scripts in memory between pages, so moving around a site skips refetching them.
+defaultPref("dom.script_loader.experimental.navigation_cache", true);
+// Trackers that still load wait behind the page's own content.
+defaultPref("privacy.trackingprotection.lower_network_priority", true);
+// Submenus open sooner. Not 0: they would flip while moving diagonally into one.
+defaultPref("ui.submenuDelay", 100);
 defaultPref("browser.startup.preXulSkeletonUI", true);
 defaultPref("browser.privatebrowsing.resetPBM.showConfirmationDialog", false);
 
@@ -3084,11 +3120,16 @@ defaultPref("widget.macos.native-context-menus", false);
 defaultPref("browser.search.separatePrivateDefault.ui.enabled", false);
 
 // ═══════════════════════════════════════════
-// AI / ML — off (no global toggle exists; each surface disabled separately)
-// Translations stay on: on-device, privacy-preserving — pinned explicitly
-// so the blanket AI/ML disable below can never swallow them.
+// AI / ML — off, except translations
+// browser.ai.control.default is Settings' "Block AI" switch; features added
+// later follow it. Translations run on-device and don't need browser.ml.enable;
+// without their own "available" they would show as blocked in Settings.
 // ═══════════════════════════════════════════
+defaultPref("browser.ai.control.default", "blocked");
+defaultPref("browser.ai.control.translations", "available");
 defaultPref("browser.translations.enable", true);
+defaultPref("browser.smartwindow.enabled", false);
+defaultPref("places.semanticHistory.featureGate", false);
 defaultPref("browser.ml.enable", false);
 defaultPref("browser.ml.chat.enabled", false);
 defaultPref("browser.ml.chat.shortcuts", false);
@@ -3227,6 +3268,7 @@ defaultPref("pdfjs.sidebarViewOnLoad", 0);
 defaultPref("browser.helperApps.showOpenOptionForPdfJS", true);
 defaultPref("browser.newtabpage.activity-stream.discoverystream.enabled", false);
 defaultPref("browser.newtabpage.activity-stream.showSearch", true);
+defaultPref("browser.newtabpage.activity-stream.showWeather", true);
 defaultPref("browser.newtabpage.activity-stream.feeds.topsites", false);
 defaultPref("browser.newtabpage.activity-stream.improvesearch.topSiteSearchShortcuts", false);
 defaultPref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
@@ -3300,7 +3342,12 @@ defaultPref("security.warn_submit_insecure", false);
 defaultPref("security.warn_submit_secure_to_insecure", false);
 defaultPref("security.warn_viewing_mixed", false);
 defaultPref("security.warn_viewing_mixed.show_once", false);
-defaultPref("security.mixed_content.block_active_content", false);
+// HTTPS-First (replaces Betterfox's HTTPS-Only): try HTTPS, silently fall back to
+// HTTP instead of showing a warning page. Insecure scripts on HTTPS pages are
+// blocked, also silently.
+defaultPref("dom.security.https_only_mode", false);
+defaultPref("dom.security.https_first", true);
+defaultPref("security.mixed_content.block_active_content", true);
 defaultPref("security.mixed_content.block_display_content", false);
 defaultPref("security.insecure_connection_text.enabled", false);
 defaultPref("security.insecure_connection_text.pbmode.enabled", false);
@@ -3339,6 +3386,27 @@ defaultPref("app.update.silent", false);
 defaultPref("app.update.notifyDuringDownload", false);
 defaultPref("app.update.badgeWaitTime", 315360000);
 defaultPref("app.update.promptWaitTime", 315360000);
+
+// ═══════════════════════════════════════════
+// QUIET DEFAULTS — no offers, promos or avoidable prompts
+// ═══════════════════════════════════════════
+// Firefox Relay "use an email mask" offers in sign-up forms.
+defaultPref("signon.firefoxRelay.feature", "disabled");
+// Private-window promos.
+defaultPref("browser.promo.focus.enabled", false);
+defaultPref("browser.promo.pin.enabled", false);
+// Password manager and mobile app cards on about:protections.
+defaultPref("browser.contentblocking.report.lockwise.enabled", false);
+defaultPref("browser.contentblocking.report.show_mobile_app", false);
+defaultPref("sidebar.verticalTabs.dragToPinPromo.dismissed", true);
+// "Your search engine was removed" and "refresh Firefox?" infobars.
+defaultPref("browser.search.removeEngineInfobar.enabled", false);
+defaultPref("browser.disableResetPrompt", true);
+// VR access requests are denied without a prompt (2 = block).
+defaultPref("permissions.default.xr", 2);
+// Trackers probing the local network are blocked without a prompt.
+// Other sites still ask, so local devices keep working.
+defaultPref("network.lna.block_trackers", true);
 
 // ═══════════════════════════════════════════
 // CUSTOMIZATION ENABLEMENT — userChrome, SVG, toolbar layout

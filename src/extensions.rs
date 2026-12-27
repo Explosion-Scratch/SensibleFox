@@ -110,8 +110,10 @@ fn download_ublock(
 
     let total_bytes = response.content_length().unwrap_or(0);
 
+    // Download beside the target so a failure never leaves a truncated XPI.
+    let part_path = xpi_path.with_extension("xpi.part");
     let mut file =
-        fs::File::create(xpi_path).map_err(|e| format!("failed to create uBlock XPI: {e}"))?;
+        fs::File::create(&part_path).map_err(|e| format!("failed to create uBlock XPI: {e}"))?;
 
     let mut reader = response;
     let mut downloaded: u64 = 0;
@@ -139,6 +141,13 @@ fn download_ublock(
         }
     }
     drop(file);
+    if total_bytes > 0 && downloaded != total_bytes {
+        let _ = fs::remove_file(&part_path);
+        return Err(format!(
+            "incomplete download: got {downloaded} of {total_bytes} bytes"
+        ));
+    }
+    fs::rename(&part_path, xpi_path).map_err(|e| format!("failed to save uBlock XPI: {e}"))?;
     Ok(downloaded as usize)
 }
 

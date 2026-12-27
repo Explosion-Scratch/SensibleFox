@@ -1,0 +1,11 @@
+/* sensiblefox — userContent.css: styles for Firefox's own pages */
+
+/* Weather widget: drop the "AccuWeather · Sponsored" label.
+   First selector is the classic widget, the others are the Nova ones. */
+@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {
+  .weatherSponsorText,
+  .weather-widget .sponsored-text,
+  .weather-forecast-widget .sponsored-text {
+    display: none !important;
+  }
+}

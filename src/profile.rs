@@ -101,6 +101,37 @@ pub fn discover_profiles() -> Vec<PathBuf> {
     out
 }
 
+/// The profile Firefox opens by default, for `--profile-mode existing`.
+/// Includes profiles SensibleFox already manages, so re-running updates the
+/// same profile instead of moving on to another one.
+pub fn current_default(firefox_binary: &Path) -> Option<PathBuf> {
+    let root = firefox_root()?;
+    let ini = read_ini(&root.join("profiles.ini"));
+    let install = install_parent_directory_for_hash(firefox_binary)
+        .map(|dir| format!("Install{}", mozilla_install_hash_hex(&dir)));
+    default_profile_candidates(&ini, install.as_deref())
+        .into_iter()
+        // An absolute Path (IsRelative=0) replaces `root` when joined.
+        .map(|p| root.join(p))
+        .find(|p| p.is_dir())
+}
+
+/// Profile paths in the order Firefox prefers them: this install's default,
+/// then the profile marked Default=1, then the rest.
+fn default_profile_candidates(ini: &Ini, install: Option<&str>) -> Vec<String> {
+    let installs = ini
+        .sections
+        .iter()
+        .filter(|(name, _)| Some(name.as_str()) == install)
+        .filter_map(|(_, kv)| get(kv, "Default"));
+    let profiles = || ini.sections.iter().filter(|(n, _)| n.starts_with("Profile"));
+    let marked = profiles()
+        .filter(|(_, kv)| get(kv, "Default") == Some("1"))
+        .filter_map(|(_, kv)| get(kv, "Path"));
+    let rest = profiles().filter_map(|(_, kv)| get(kv, "Path"));
+    installs.chain(marked).chain(rest).map(str::to_string).collect()
+}
+
 pub fn create(profile_path: &Path) -> Result<(), String> {
     // Basic sanity check — refuse to create profiles in obviously wrong places.
     let path_str = profile_path.to_string_lossy();
@@ -393,6 +424,23 @@ fn point_installs_at(ini: &mut Ini, rel_path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_default_wins_over_legacy_default_flag() {
+        let section = |name: &str, kv: &[(&str, &str)]| -> Section {
+            let kv = kv.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+            (name.to_string(), kv.collect())
+        };
+        let ini = Ini {
+            sections: vec![
+                section("Profile1", &[("Path", "Profiles/a"), ("Default", "1")]),
+                section("Profile0", &[("Path", "Profiles/b")]),
+                section("InstallAB", &[("Default", "Profiles/b"), ("Locked", "1")]),
+            ],
+        };
+        assert_eq!(default_profile_candidates(&ini, Some("InstallAB"))[0], "Profiles/b");
+        assert_eq!(default_profile_candidates(&ini, Some("InstallCD"))[0], "Profiles/a");
+    }
 
     #[test]
     fn mozilla_install_hash_matches_public_vectors() {

@@ -149,8 +149,8 @@ $(for entry in "${CSS_MODULES[@]}"; do
 done)
 USERCHROME
 
-touch "$SF_CSS_DIR/userContent.css"
-echo "    ${#CSS_MODULES[@]} CSS modules + userChrome.css"
+cp "$ASSETS_DIR/userContent.css" "$SF_CSS_DIR/userContent.css"
+echo "    ${#CSS_MODULES[@]} CSS modules + userChrome.css + userContent.css"
 
 # ── Patch: enterprise policies (distribution/) ───────────────────────────
 echo "  → Patching: enterprise policies..."

@@ -105,23 +105,10 @@ try {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-// sensiblefox autoconfig — locked UI buttons + first-run suppression
-// These match features SensibleFox removes (password manager, pinned
-// startup page): the buttons render greyed-out instead of dead. Cert,
-// cookie, and download management stay accessible on purpose.
-// lockPref works in both sandboxed and unsandboxed autoconfig, so this
-// block is live regardless of channel.
+// sensiblefox autoconfig — first-run suppression
+// Defaults only, never lockPref(): every setting stays user-changeable.
 // ════════════════════════════════════════════════════════════════════════
-lockPref("pref.privacy.disable_button.view_passwords", true);
-lockPref("pref.privacy.disable_button.view_passwords_exceptions", true);
-lockPref("pref.general.disable_button.default_browser", true);
-lockPref("pref.browser.homepage.disable_button.current_page", true);
-lockPref("pref.browser.homepage.disable_button.bookmark_page", true);
-lockPref("pref.browser.homepage.disable_button.restore_default", true);
-// First-run / what's-new suppression, locked so a Firefox update can't
-// silently re-show onboarding (complements the defaultPref first-run
-// skips in sensiblefox-defaults.js).
-lockPref("browser.startup.homepage_override.mstone", "ignore");
-lockPref("startup.homepage_welcome_url", "");
-lockPref("startup.homepage_welcome_url.additional", "");
-lockPref("datareporting.policy.firstRunURL", "");
+defaultPref("browser.startup.homepage_override.mstone", "ignore");
+defaultPref("startup.homepage_welcome_url", "");
+defaultPref("startup.homepage_welcome_url.additional", "");
+defaultPref("datareporting.policy.firstRunURL", "");

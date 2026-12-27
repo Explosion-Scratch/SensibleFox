@@ -105,7 +105,7 @@ mkdir -p "$DIST_DIR"
 if [ "${SENSIBLEFOX_NATIVE_ONLY:-0}" = "1" ]; then
     echo "    (SENSIBLEFOX_NATIVE_ONLY=1 — single-arch host build)"
     cargo build --release --quiet
-    SENSIBLEFOX_CLI="$ROOT_DIR/target/release/sensiblefox"
+    cp "$ROOT_DIR/target/release/sensiblefox" "$SENSIBLEFOX_CLI"
 else
     need=()
     rustup_has_target "$TARGET_AARCH64" || need+=("$TARGET_AARCH64")
@@ -150,13 +150,8 @@ write_postinstall() {
     # $2 = "yes" or "no" — whether to show the AppleScript progress applet.
     #      Bundled/offline PKGs run quickly (no download) so the applet is
     #      unnecessary and just flashes on screen.
-    # $3 = "yes" or "no" — whether to pass --replace-firefox. Online PKGs
-    #      always replace Firefox so the user gets the latest version on
-    #      every install/upgrade. Offline PKGs skip this since the payload
-    #      already staged the correct version via pkgbuild.
     local scripts_dir="$1"
     local show_applet="${2:-yes}"
-    local replace_firefox="${3:-yes}"
     cat > "$scripts_dir/postinstall" <<POSTINSTALL
 #!/usr/bin/env bash
 set -euo pipefail
@@ -178,6 +173,8 @@ fi
 
 # Status file must be writable by the user-phase, but /tmp's sticky bit
 # blocks a user-owned rename over a root-owned file. Create it user-owned.
+# Remove any leftover first: root must not write through a planted symlink.
+/bin/rm -f "\$STATUS"
 printf 'step=init\ntitle=SensibleFox\ndetail=Preparing installation...\nprogress=0\ntotal=100\n' > "\$STATUS"
 chmod 644 "\$STATUS" 2>/dev/null || true
 if [ -n "\$CONSOLE_USER" ] && [ "\$CONSOLE_USER" != "root" ]; then
@@ -186,7 +183,8 @@ fi
 
 mark_failed() {
     rc=\$?
-    if [ "\$rc" -ne 0 ]; then
+    # Keep the CLI's own, more specific error message when it left one.
+    if [ "\$rc" -ne 0 ] && ! /usr/bin/grep -q '^step=error' "\$STATUS" 2>/dev/null; then
         printf 'step=error\ntitle=SensibleFox install failed\ndetail=Installer exited with code %s. See /var/log/install.log.\nprogress=0\ntotal=100\n' "\$rc" > "\$STATUS"
     fi
     exit "\$rc"
@@ -227,14 +225,9 @@ fi
 
 # Phase 1 (root): install Firefox + write /Library policies. Run in the
 # background so we keep a PID for Stop (SIGTERM) to terminate mid-download.
-# REPLACE_FF is baked at build time: online PKGs replace Firefox to get the
-# latest version; offline PKGs keep the payload-staged copy.
-REPLACE_FF="$replace_firefox"
-PHASE1_ARGS="--system-only --unattended --status-file \$STATUS"
-if [ "\$REPLACE_FF" = "yes" ]; then
-    PHASE1_ARGS="\$PHASE1_ARGS --replace-firefox"
-fi
-"\$SCRIPTS_DIR/sensiblefox" \$PHASE1_ARGS &
+# Same as a plain CLI run: Firefox is replaced only when it isn't the
+# latest ESR.
+"\$SCRIPTS_DIR/sensiblefox" --system-only --unattended --status-file "\$STATUS" &
 SF_PID=\$!
 wait \$SF_PID
 SF_PID=
@@ -311,11 +304,9 @@ build_pkg() {
     # $1 = pkg root dir, $2 = scripts dir, $3 = resources dir,
     # $4 = identifier, $5 = output .pkg, $6 = welcome-version label
     # $7 = show_applet ("yes" or "no") — forwarded to write_postinstall
-    # $8 = replace_firefox ("yes" or "no") — forwarded to write_postinstall
     local pkg_root="$1" scripts_dir="$2" res_dir="$3"
     local identifier="$4" out_pkg="$5" version_label="$6"
     local show_applet="${7:-yes}"
-    local replace_firefox="${8:-yes}"
     local component dist_xml
     component="$DIST_DIR/component-$(basename "$out_pkg" .pkg).pkg"
     dist_xml="$DIST_DIR/Distribution-$(basename "$out_pkg" .pkg).xml"
@@ -329,10 +320,24 @@ build_pkg() {
 
     mkdir -p "$pkg_root$SUPPORT_DIR"
     stage_helper_app "$pkg_root$HELPER_APP_REL"
-    write_postinstall "$scripts_dir" "$show_applet" "$replace_firefox"
+    write_postinstall "$scripts_dir" "$show_applet"
+
+    # By default Installer may "relocate" an app onto another copy it finds
+    # with the same bundle id, and won't replace a newer-numbered one. Pin
+    # both off so the apps always land where postinstall expects them.
+    local bundles="$DIST_DIR/component-bundles.plist" i=0
+    pkgbuild --analyze --root "$pkg_root" "$bundles" > /dev/null
+    while /usr/libexec/PlistBuddy -c "Print :$i" "$bundles" > /dev/null 2>&1; do
+        for key in BundleIsRelocatable BundleIsVersionChecked; do
+            /usr/libexec/PlistBuddy -c "Set :$i:$key false" "$bundles" 2>/dev/null \
+                || /usr/libexec/PlistBuddy -c "Add :$i:$key bool false" "$bundles"
+        done
+        i=$((i + 1))
+    done
 
     pkgbuild \
         --root "$pkg_root" \
+        --component-plist "$bundles" \
         --scripts "$scripts_dir" \
         --identifier "$identifier" \
         --version "$PKG_VERSION" \
@@ -370,7 +375,7 @@ build_pkg() {
         mv "$out_pkg.signed" "$out_pkg"
     fi
 
-    rm -f "$component" "$dist_xml"
+    rm -f "$component" "$dist_xml" "$bundles"
 }
 
 # ── Build the profile-mode marker components (Customize-pane choices) ──
@@ -388,18 +393,18 @@ mkdir -p "$ONLINE_ROOT" "$ONLINE_SCRIPTS" "$ONLINE_RES"
 # Build universal pkg
 SENSIBLEFOX_CLI="$DIST_DIR/sensiblefox-universal"
 build_pkg "$ONLINE_ROOT" "$ONLINE_SCRIPTS" "$ONLINE_RES" \
-    "$PKG_IDENTIFIER" "$DIST_DIR/SensibleFox-universal.pkg" "$FF_VERSION" "yes" "yes"
+    "$PKG_IDENTIFIER" "$DIST_DIR/SensibleFox-universal.pkg" "$FF_VERSION" "yes"
 
 # Build aarch64 pkg
 if [ "${SENSIBLEFOX_NATIVE_ONLY:-0}" != "1" ]; then
     SENSIBLEFOX_CLI="$BIN_ARM"
     build_pkg "$ONLINE_ROOT" "$ONLINE_SCRIPTS" "$ONLINE_RES" \
-        "$PKG_IDENTIFIER" "$DIST_DIR/SensibleFox-aarch64.pkg" "$FF_VERSION" "yes" "yes"
+        "$PKG_IDENTIFIER" "$DIST_DIR/SensibleFox-aarch64.pkg" "$FF_VERSION" "yes"
 
     # Build x86_64 pkg
     SENSIBLEFOX_CLI="$BIN_X64"
     build_pkg "$ONLINE_ROOT" "$ONLINE_SCRIPTS" "$ONLINE_RES" \
-        "$PKG_IDENTIFIER" "$DIST_DIR/SensibleFox-x86_64.pkg" "$FF_VERSION" "yes" "yes"
+        "$PKG_IDENTIFIER" "$DIST_DIR/SensibleFox-x86_64.pkg" "$FF_VERSION" "yes"
 fi
 
 rm -rf "$ONLINE_ROOT" "$ONLINE_SCRIPTS" "$ONLINE_RES"
@@ -457,7 +462,7 @@ if [ "${BUNDLE_FIREFOX:-0}" = "1" ]; then
         "$UBLOCK_XPI_URL"
 
     build_pkg "$OFF_ROOT" "$OFF_SCRIPTS" "$OFF_RES" \
-        "${PKG_IDENTIFIER}.offline" "$OFF_PKG" "$FF_VERSION (bundled)" "no" "no"
+        "${PKG_IDENTIFIER}.offline" "$OFF_PKG" "$FF_VERSION (bundled)" "no"
 
     if [ -n "${NOTARYTOOL_PROFILE:-}" ] && [ -n "${DEVELOPER_ID_INSTALLER:-}" ]; then
         echo "    → Notarizing offline .pkg..."
